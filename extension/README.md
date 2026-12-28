@@ -37,7 +37,8 @@ extension popup on any ReadToon series or chapter page.
 Every ReadToon fetch on the series page -- **Fetch Chapter**, **Re-Fetch**,
 **Fetch Next** -- goes through the extension when it is installed, and through
 VoxNovel's own headless browser otherwise. Re-fetching keeps the speaker labels
-on unchanged paragraphs, including ones you verified. Repeated text needs an
+on unchanged paragraphs, including ones you verified; a switch between curly and
+straight quotes does not count as a change. Repeated text needs an
 unchanged surrounding sequence; ambiguous lines need review again.
 
 The extension asks VoxNovel which chapters are missing, then loads each one in

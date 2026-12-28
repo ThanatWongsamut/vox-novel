@@ -13,6 +13,11 @@ INHERITED_PARAGRAPH_FIELDS = (
     "speech_type_detected", "voice_override", "emotion",
 )
 
+# ReadToon has switched a published chapter between curly and straight quotes
+# with the words untouched. Double and single stay distinct: a novel may use one
+# for speech and the other for thought, and that does bear on the label.
+_QUOTE_STYLE = str.maketrans({"\u201c": '"', "\u201d": '"', "\u2018": "'", "\u2019": "'"})
+
 
 class Paragraph(BaseModel):
     id: Optional[str] = None
@@ -72,7 +77,8 @@ class Chapter(BaseModel):
 
         Paragraphs are matched by their text, not their position, so a line
         added or removed upstream shifts nothing after it. A paragraph whose text
-        changed keeps nothing. Repeated text is carried only inside an unchanged
+        changed keeps nothing, though curly and straight quotes count as the same
+        text. Repeated text is carried only inside an unchanged
         sequence bounded by matching unique paragraphs or chapter boundaries;
         ambiguous occurrences need review again. Returns how many paragraphs
         kept their attribution.
@@ -82,7 +88,7 @@ class Chapter(BaseModel):
 
         def key(p: "Paragraph") -> str:
             # Detection and review both work on the text as it will be read.
-            return (p.translated_text or p.text or "").strip()
+            return (p.translated_text or p.text or "").strip().translate(_QUOTE_STYLE)
 
         old_keys = [key(p) for p in previous.paragraphs]
         new_keys = [key(p) for p in self.paragraphs]

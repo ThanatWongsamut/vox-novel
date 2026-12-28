@@ -52,6 +52,23 @@ class TestInheritAttribution(unittest.TestCase):
         self.assertIsNone(new.paragraphs[0].speaker)
         self.assertFalse(new.paragraphs[0].speaker_verified)
 
+    def test_a_change_of_quote_style_keeps_the_label(self):
+        # Seen on ReadToon: a re-fetch returned straight quotes for curly ones
+        # and 40 of a chapter's 45 verified labels were dropped.
+        for before, after in (("“ไปกันเถอะ”", '"ไปกันเถอะ"'), ("‘ไปกันเถอะ’", "'ไปกันเถอะ'")):
+            for old_text, new_text in ((before, after), (after, before)):
+                with self.subTest(old=old_text, new=new_text):
+                    new = chapter(new_text)
+                    self.assertEqual(new.inherit_attribution(chapter(old_text, **{old_text: VERIFIED})), 1)
+                    self.assertTrue(new.paragraphs[0].speaker_verified)
+                    # Only the comparison ignores the style; the text is as fetched.
+                    self.assertEqual(new.paragraphs[0].text, new_text)
+
+    def test_double_and_single_quotes_are_not_the_same_text(self):
+        # Speech and thought can differ by nothing else.
+        old = chapter("“ไปกันเถอะ”", **{"“ไปกันเถอะ”": VERIFIED})
+        self.assertEqual(chapter("‘ไปกันเถอะ’").inherit_attribution(old), 0)
+
     def test_an_inserted_line_does_not_shift_the_labels_after_it(self):
         old = chapter("a", "b", **{"a": {"speaker": "A"}, "b": {"speaker": "B"}})
         new = chapter("a", "inserted", "b")
@@ -133,6 +150,12 @@ class TestTheExtensionImportKeepsLabels(RefetchTestCase):
         self.assertEqual(res.json()["attribution_kept"], 3)
         p = self.stored().paragraphs[1]
         self.assertEqual((p.speaker, p.speaker_verified, p.speaker_detected), ("Rico", True, "Daisy"))
+        self.assertEqual(score_attribution(self.stored()), self.score_before)
+
+    def test_a_verified_label_survives_a_change_of_quote_style(self):
+        res = self.reimport("narration line", '"ไปกันเถอะ"', '"รอด้วย"')
+        self.assertEqual(res.json()["attribution_kept"], 3)
+        self.assertEqual(self.stored().paragraphs[1].text, '"ไปกันเถอะ"')
         self.assertEqual(score_attribution(self.stored()), self.score_before)
 
     def test_an_edited_paragraph_loses_only_its_own_label(self):
