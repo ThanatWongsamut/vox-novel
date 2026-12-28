@@ -5,6 +5,8 @@ from typing import Dict, Any, Optional
 import httpx
 from dotenv import load_dotenv
 
+from vox_novel.translators.backend import DEFAULT_BACKEND, ENV_PREFIX
+
 load_dotenv()
 
 
@@ -41,6 +43,9 @@ def get_app_settings() -> Dict[str, Any]:
     voxcpm_device = os.getenv("VOXCPM_DEVICE", "auto")
 
     return {
+        "llm_backend": os.getenv("LLM_BACKEND", "").strip().lower() or DEFAULT_BACKEND,
+        "codex_model": os.getenv("CODEX_CLI_MODEL", ""),
+        "codex_polish_model": os.getenv("CODEX_CLI_POLISH_MODEL", ""),
         "openrouter_api_key": mask_key(openrouter_key),
         "openrouter_api_key_set": bool(openrouter_key.strip()),
         "openrouter_model": model,
@@ -55,6 +60,10 @@ def get_app_settings() -> Dict[str, Any]:
 
 def save_app_settings(data: Dict[str, Any]) -> Dict[str, Any]:
     """Persist updated API keys and model configuration to .env and runtime environment."""
+    new_backend = (data.get("llm_backend") or "").strip().lower()
+    if new_backend and new_backend not in ENV_PREFIX:
+        raise ValueError(f"Unknown LLM backend '{new_backend}'")
+
     env_path = get_env_path()
     lines = []
     if env_path.exists():
@@ -62,6 +71,20 @@ def save_app_settings(data: Dict[str, Any]) -> Dict[str, Any]:
             lines = f.readlines()
 
     updates = {}
+    if new_backend:
+        updates["LLM_BACKEND"] = new_backend
+        os.environ["LLM_BACKEND"] = new_backend
+
+    # Empty is meaningful here: Codex's own default model, and "polish with the
+    # draft model". CODEX_CLI_PATH is deliberately not settable from the web: it
+    # names a program this server runs.
+    for field, key in (
+        ("codex_model", "CODEX_CLI_MODEL"),
+        ("codex_polish_model", "CODEX_CLI_POLISH_MODEL"),
+    ):
+        if field in data:
+            updates[key] = os.environ[key] = (data.get(field) or "").strip()
+
     new_openrouter_key = data.get("openrouter_api_key", "").strip()
     if new_openrouter_key and "..." not in new_openrouter_key:
         updates["OPENROUTER_API_KEY"] = new_openrouter_key

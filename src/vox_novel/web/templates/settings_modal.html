@@ -1,6 +1,6 @@
 <!-- Settings Modal Dialog -->
 <div id="settings-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
-    <div class="bg-slate-900 border border-slate-700/80 rounded-3xl p-6 max-w-lg w-full shadow-2xl space-y-5">
+    <div class="bg-slate-900 border border-slate-700/80 rounded-3xl p-6 max-w-lg w-full max-h-full overflow-y-auto shadow-2xl space-y-5">
         <!-- Header -->
         <div class="flex items-center justify-between pb-3 border-b border-slate-800">
             <div>
@@ -16,6 +16,41 @@
 
         <!-- Form -->
         <form id="settings-form" onsubmit="saveSettings(event)" class="space-y-4 text-xs">
+            <!-- LLM provider -->
+            <div class="space-y-1.5">
+                <label for="setting-llm-backend" class="font-medium text-slate-300 flex items-center gap-1.5">
+                    <i class="fa-solid fa-plug text-emerald-400"></i> LLM Provider
+                </label>
+                <select id="setting-llm-backend" onchange="handleBackendChange(this.value)" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-indigo-500 text-xs">
+                    <option value="openrouter">OpenRouter (API key)</option>
+                    <option value="codex">Codex CLI (your ChatGPT plan, no API key)</option>
+                </select>
+            </div>
+
+            <!-- Codex CLI -->
+            <div id="codex-settings" class="hidden space-y-3">
+                <div class="space-y-1.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <p class="text-[11px] text-slate-400">Runs the Codex CLI installed on this computer. Sign in first with <code class="text-slate-300">codex login</code>; VoxNovel never sees that login.</p>
+                        <button type="button" onclick="checkCodex()" class="shrink-0 px-2 py-1 bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-300 border border-indigo-500/30 rounded text-[11px] font-medium transition">
+                            Check
+                        </button>
+                    </div>
+                    <div id="codex-status" class="text-[11px] hidden" role="status"></div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                        <label for="setting-codex-model" class="text-[11px] text-slate-400 block mb-1">Translation Model</label>
+                        <input type="text" id="setting-codex-model" placeholder="empty: Codex default" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 font-mono text-xs">
+                    </div>
+                    <div>
+                        <label for="setting-codex-polish-model" class="text-[11px] text-slate-400 block mb-1">Editor Model (Optional)</label>
+                        <input type="text" id="setting-codex-polish-model" placeholder="empty: same model" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 font-mono text-xs">
+                    </div>
+                </div>
+            </div>
+
+            <div id="openrouter-settings" class="space-y-4">
             <!-- OpenRouter API Key -->
             <div class="space-y-1.5">
                 <div class="flex items-center justify-between">
@@ -67,6 +102,8 @@
                 </label>
                 <input type="text" id="setting-polish-model" placeholder="leave empty to reuse the model above" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 font-mono text-xs">
                 <p class="text-[10px] text-slate-500 mt-1">Runs the polish pass on a different model. A stronger model costs less here than on the draft &mdash; polish batches 25 paragraphs to the draft&rsquo;s 15.</p>
+            </div>
+
             </div>
 
             <!-- Gemini API Key (Optional) -->
@@ -165,6 +202,12 @@
                     voxcpmDeviceSelect.value = data.voxcpm_device;
                 }
 
+                document.getElementById('setting-llm-backend').value = data.llm_backend;
+                document.getElementById('setting-codex-model').value = data.codex_model || '';
+                document.getElementById('setting-codex-polish-model').value = data.codex_polish_model || '';
+                document.getElementById('codex-status').classList.add('hidden');
+                handleBackendChange(data.llm_backend);
+
                 // Handle model selection
                 let matched = false;
                 for (let i = 0; i < modelSelect.options.length; i++) {
@@ -207,6 +250,25 @@
             input.type = 'password';
             icon.classList.remove('fa-eye-slash');
             icon.classList.add('fa-eye');
+        }
+    }
+
+    function handleBackendChange(val) {
+        document.getElementById('codex-settings').classList.toggle('hidden', val !== 'codex');
+        document.getElementById('openrouter-settings').classList.toggle('hidden', val === 'codex');
+    }
+
+    async function checkCodex() {
+        const statusEl = document.getElementById('codex-status');
+        statusEl.className = 'text-[11px] text-slate-400';
+        statusEl.textContent = 'Checking Codex CLI...';
+        try {
+            const data = await (await fetch('/api/settings/codex-status')).json();
+            statusEl.className = `text-[11px] ${data.valid ? 'text-green-400' : 'text-rose-400'}`;
+            statusEl.textContent = data.valid ? data.message : data.error;
+        } catch (err) {
+            statusEl.className = 'text-[11px] text-rose-400';
+            statusEl.textContent = `Could not check: ${err.message}`;
         }
     }
 
@@ -274,6 +336,9 @@
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
+                    llm_backend: document.getElementById('setting-llm-backend').value,
+                    codex_model: document.getElementById('setting-codex-model').value.trim(),
+                    codex_polish_model: document.getElementById('setting-codex-polish-model').value.trim(),
                     openrouter_api_key: keyInput.value.trim(),
                     openrouter_model: chosenModel,
                     openrouter_polish_model: (document.getElementById('setting-polish-model')?.value || '').trim(),

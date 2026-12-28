@@ -14,6 +14,7 @@ from vox_novel.models.series_knowledge import SeriesKnowledge
 from vox_novel.pipeline.manager import NovelPipeline
 from vox_novel.storage.file import StorageManager
 from vox_novel.storage.knowledge import KnowledgeManager
+from vox_novel.translators import backend
 
 app = typer.Typer(help="VoxNovel: Novel Scraping, Translation, and TTS Pipeline")
 console = Console()
@@ -184,12 +185,14 @@ def chapter(
     translate_to: str = typer.Option(
         "th", "--translate-to", "-t", help="Target language code (default: th)"
     ),
-    translator: str = typer.Option(
-        "openrouter", "--translator", help="Translator backend: 'openrouter', 'gemini', or 'dummy'"
+    translator: Optional[str] = typer.Option(
+        None, "--translator",
+        help="Translator backend: 'openrouter', 'codex', 'gemini', or 'dummy' (defaults to LLM_BACKEND)"
     ),
-    model: str = typer.Option(
-        "google/gemma-4-31b-it:free", "--model", "-m",
-        help="Model name (e.g. google/gemma-4-31b-it:free, deepseek/deepseek-v4-flash)"
+    model: Optional[str] = typer.Option(
+        None, "--model", "-m",
+        help="Model name (e.g. google/gemma-4-31b-it:free, deepseek/deepseek-v4-flash). "
+             "With codex, defaults to CODEX_CLI_MODEL, else Codex's own default"
     ),
     auto_learn: bool = typer.Option(
         True, "--auto-learn/--no-auto-learn", help="Automatically learn new terms/characters per series"
@@ -199,12 +202,18 @@ def chapter(
     ),
 ):
     """Scrape a chapter, translate it with self-learning glossary, and save to disk."""
+    translator = translator or backend.active_backend()
+    if model is None:
+        model = (
+            backend.draft_model("codex") if translator == "codex"
+            else backend.DEFAULT_OPENROUTER_MODEL
+        )
     pipeline = NovelPipeline()
 
     async def _run():
         mode_desc = "Agentic 2-Pass (Draft + Polish)" if agentic else "Standard Draft"
-        with console.status(f"[bold green]Scraping & Translating into {translate_to} using {translator} ({model}) [{mode_desc}]..."):
-            kwargs = {"model": model} if translator in ("openrouter", "gemini") else {}
+        with console.status(f"[bold green]Scraping & Translating into {translate_to} using {translator} ({model or 'default model'}) [{mode_desc}]..."):
+            kwargs = {"model": model} if translator in ("openrouter", "codex", "gemini") else {}
             chap = await pipeline.scrape_and_translate_chapter(
                 url=url,
                 target_lang=translate_to,
@@ -410,6 +419,7 @@ def _execute_translation(pipeline, storage, novel, selected_chapter, target_lang
         choices=[
             "OpenRouter (google/gemma-4-31b-it:free) [Free]",
             "OpenRouter (deepseek/deepseek-v4-flash) [Recommended, paid]",
+            "Codex CLI (your ChatGPT plan, no API key)",
             "Google Gemini (gemini-2.5-flash)",
             "Dummy / Mock (Instant test)",
         ],
@@ -423,6 +433,9 @@ def _execute_translation(pipeline, storage, novel, selected_chapter, target_lang
 
     if "Dummy" in translator_choice:
         translator_name = "dummy"
+    elif "Codex" in translator_choice:
+        translator_name = "codex"
+        model_name = backend.draft_model("codex")
     elif "Gemini" in translator_choice:
         translator_name = "gemini"
         model_name = "gemini-2.5-flash"
@@ -442,7 +455,7 @@ def _execute_translation(pipeline, storage, novel, selected_chapter, target_lang
 
     mode_label = "Agentic Polish" if agentic_mode else "Single Pass"
     with console.status(f"[bold green]Scraping & Translating into Thai ({selected_chapter.title}) [{mode_label}]..."):
-        kwargs = {"model": model_name} if translator_name in ("openrouter", "gemini") else {}
+        kwargs = {"model": model_name} if translator_name in ("openrouter", "codex", "gemini") else {}
         chap = asyncio.run(
             pipeline.scrape_and_translate_chapter(
                 url=selected_chapter.url,
@@ -556,7 +569,7 @@ def detect_speakers_cmd(
         False, "--extract", help="Rebuild the character registry from this chapter first"
     ),
     model: Optional[str] = typer.Option(
-        None, "--model", "-m", help="Override the model (defaults to OPENROUTER_MODEL)"
+        None, "--model", "-m", help="Override the model (defaults to the LLM_BACKEND's speaker or draft model)"
     ),
     base_url: Optional[str] = typer.Option(
         None, "--base-url", help="OpenAI-compatible server, e.g. http://localhost:11434/v1"
@@ -577,10 +590,16 @@ def detect_speakers_cmd(
     """
     import os
 
-    if model:
-        os.environ["OPENROUTER_SPEAKER_MODEL"] = model
     if base_url:
+        # Only OpenRouter's client takes a server address.
+        os.environ["LLM_BACKEND"] = "openrouter"
         os.environ["OPENROUTER_BASE_URL"] = base_url
+    llm = backend.active_backend()
+    if model:
+        os.environ[f"{backend.ENV_PREFIX[llm]}_SPEAKER_MODEL"] = model
+    server = (
+        "Codex CLI" if llm == "codex" else os.getenv("OPENROUTER_BASE_URL") or "openrouter.ai"
+    )
 
     pipeline = NovelPipeline()
 
@@ -589,8 +608,8 @@ def detect_speakers_cmd(
             f"[bold cyan]🗣️  Speaker Attribution[/bold cyan]\n"
             f"[bold]Series:[/bold] {series_id}\n"
             f"[bold]Chapter:[/bold] {chapter_id}\n"
-            f"[bold]Model:[/bold] {os.getenv('OPENROUTER_SPEAKER_MODEL') or os.getenv('OPENROUTER_MODEL', '(default)')}\n"
-            f"[bold]Server:[/bold] {os.getenv('OPENROUTER_BASE_URL') or 'openrouter.ai'}",
+            f"[bold]Model:[/bold] {backend.speaker_model(llm) or '(default)'}\n"
+            f"[bold]Server:[/bold] {server}",
             title="Speaker Detection", border_style="cyan",
         ))
 
