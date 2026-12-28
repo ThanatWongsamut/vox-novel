@@ -173,3 +173,23 @@ curl -s "https://openrouter.ai/api/v1/generation?id=<gen_id>" -H "Authorization:
 
 Cost figures come from `total_cost` on the generation endpoint. Do not compute
 from list prices — reasoning tokens make that unreliable.
+
+## 8. The Codex CLI backend, measured
+
+**Measured:** 2026-12-28, Codex CLI 0.180.0 on a ChatGPT login, Codex's default model.
+
+| job | result | time |
+| --- | --- | --- |
+| draft, paragraphs 46-60 of the chapter above | 15/15 in Thai | 12.5s |
+| polish, the same 15 | 9 changed | 11.5s |
+| speaker detection, chapter 68 (45 verified labels) | 42/45 correct | 93s |
+| one voice prompt | usable English prompt | 6.3s |
+
+One run each, with all four going at once, so read the times as rough. The
+translation was checked for being complete and in Thai, not compared with the
+models above. 42/45 matches the score recorded when that chapter was reviewed.
+
+Each call carries about 5,000 input tokens of Codex's own overhead even with its
+tools off (11,300 with them on). It counts against the plan, so a small call costs
+nearly as much quota as a full batch. How many chapters a plan covers has not been
+measured.

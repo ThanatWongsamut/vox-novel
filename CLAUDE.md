@@ -48,7 +48,7 @@ dependencies: `background.js` runs against a stand-in for the `chrome.*` APIs.
 | Path | Purpose |
 | --- | --- |
 | `scrapers/` | Per-site scrapers behind a registry (`readtoon`, `webnovel`) |
-| `translators/` | LLM backends behind a registry; also the project's LLM gateway |
+| `translators/` | LLM backends behind a registry; also the project's LLM gateway. `chat.py` holds the prompts and batching, a backend only the transport |
 | `tts/` | TTS engines behind a registry (`voxcpm2`, `dummy`) |
 | `pipeline/manager.py` | Orchestrates scrape → translate → polish → synthesize |
 | `storage/` | Filesystem persistence under `output/<series_id>/` |
@@ -77,6 +77,11 @@ dependencies: `background.js` runs against a stand-in for the `chrome.*` APIs.
   re-rolls the voice for the current prompt in place, atomically. It saves there
   rather than as `<key>_ref.wav`: that is the upload name, and an upload
   outranks the voice description, so a sample saved as one froze the voice.
+- **The Codex CLI backend stays locked down.** `codex` is an agent and the text it
+  is given is scraped from the web, so `translators/codex_cli.py` turns its tools
+  off, passes no API keys, and refuses a reply that used a tool. Never read or
+  store the user's login; only run their CLI. `LLM_BACKEND` picks the backend,
+  and each has its own `*_MODEL` settings so one never gets the other's model id.
 - `voxcpm` is an optional `tts` extra and is **pinned**, because
   `VoxCPM2TTS._patch_voxcpm_inference` replaces an upstream method with a copy of
   that specific version's implementation. The patch verifies the installed

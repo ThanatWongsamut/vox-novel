@@ -5,7 +5,8 @@ from vox_novel.models.series_knowledge import SeriesKnowledge
 from vox_novel.scrapers.registry import registry as default_scraper_registry
 from vox_novel.storage.file import StorageManager
 from vox_novel.storage.knowledge import KnowledgeManager
-from vox_novel.translators.openrouter import OpenRouterTranslator
+from vox_novel.translators import backend
+from vox_novel.translators.chat import ChatTranslator
 from vox_novel.translators.registry import translator_registry
 from vox_novel.tts.registry import tts_registry
 
@@ -49,9 +50,11 @@ class NovelPipeline:
         if chapter.source_language == target_lang:
             return [], [], series_knowledge
 
-        chosen_model = model or os.getenv("OPENROUTER_MODEL", "google/gemma-4-31b-it:free")
+        chosen_model = model or backend.draft_model(
+            translator_name if translator_name in backend.ENV_PREFIX else "openrouter"
+        )
         translator = translator_registry.get_translator(translator_name, model=chosen_model)
-        if isinstance(translator, OpenRouterTranslator):
+        if isinstance(translator, ChatTranslator):
             new_terms, new_chars = await translator.detect_new_entities_for_review(
                 chapter_text=chapter.full_text,
                 existing_knowledge=series_knowledge,
@@ -102,7 +105,7 @@ class NovelPipeline:
                 series_id=chapter.book_id, target_lang=target_lang
             )
 
-            if isinstance(translator, OpenRouterTranslator):
+            if isinstance(translator, ChatTranslator):
                 chapter.translated_title = await translator.translate_text(
                     chapter.title,
                     target_lang=target_lang,
@@ -227,8 +230,9 @@ class NovelPipeline:
         translator = self.speaker_translator()
         if translator is None:
             raise RuntimeError(
-                "Speaker detection needs an LLM. Set OPENROUTER_API_KEY, or "
-                "OPENROUTER_BASE_URL to point at a local server."
+                "Speaker detection needs an LLM. Set OPENROUTER_API_KEY, "
+                "OPENROUTER_BASE_URL to point at a local server, or "
+                "LLM_BACKEND=codex to use your Codex CLI login."
             )
 
         target_lang = chapter.target_language or "th"
@@ -329,17 +333,21 @@ class NovelPipeline:
         """The translator used for speaker attribution.
 
         A local server needs no API key, so the presence of a base URL is enough
-        on its own; returns None when neither is configured.
+        on its own; returns None when neither is configured. A CLI backend brings
+        its own login.
         """
         import os
 
-        if not os.getenv("OPENROUTER_API_KEY") and not os.getenv("OPENROUTER_BASE_URL"):
+        name = backend.active_backend()
+        if (
+            name == "openrouter"
+            and not os.getenv("OPENROUTER_API_KEY")
+            and not os.getenv("OPENROUTER_BASE_URL")
+        ):
             return None
-        model = model or os.getenv("OPENROUTER_SPEAKER_MODEL") or os.getenv(
-            "OPENROUTER_MODEL", "google/gemma-4-31b-it:free"
-        )
+        model = model or backend.speaker_model(name)
         try:
-            return translator_registry.get_translator("openrouter", model=model)
+            return translator_registry.get_translator(name, model=model)
         except Exception:
             return None
 
@@ -392,13 +400,11 @@ class NovelPipeline:
     def _polish_translator(draft_translator, translator_name: str, kwargs: dict):
         """Return the translator to use for the editor pass.
 
-        OPENROUTER_POLISH_MODEL lets the editor pass run on a different (usually
-        stronger) model than the draft. Unset, the draft translator is reused, so
-        behaviour is unchanged.
+        OPENROUTER_POLISH_MODEL (CODEX_CLI_POLISH_MODEL for Codex) lets the editor
+        pass run on a different (usually stronger) model than the draft. Unset, the
+        draft translator is reused, so behaviour is unchanged.
         """
-        import os
-
-        polish_model = os.getenv("OPENROUTER_POLISH_MODEL", "").strip()
+        polish_model = backend.polish_model(translator_name)
         if not polish_model or polish_model == getattr(draft_translator, "model_name", None):
             return draft_translator
         try:
@@ -417,11 +423,10 @@ class NovelPipeline:
         """
         import os
 
-        if not os.getenv("OPENROUTER_API_KEY"):
+        name = backend.active_backend()
+        if name == "openrouter" and not os.getenv("OPENROUTER_API_KEY"):
             return None
         try:
-            return translator_registry.get_translator(
-                "openrouter", model=os.getenv("OPENROUTER_MODEL", "google/gemma-4-31b-it:free")
-            )
+            return translator_registry.get_translator(name, model=backend.draft_model(name))
         except Exception:
             return None

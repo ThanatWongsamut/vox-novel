@@ -30,6 +30,7 @@ from vox_novel.storage.file import (
     validate_path_segment,
 )
 from vox_novel.storage.knowledge import KnowledgeManager
+from vox_novel.translators.backend import draft_model, translator_for_web
 
 logger = logging.getLogger(__name__)
 
@@ -583,8 +584,8 @@ async def translate_chapter(
 ):
     series_id = safe_id(series_id, "series_id")
     agentic_mode = agentic.lower() in ("true", "1", "yes", "on")
-    chosen_model = model or os.getenv("OPENROUTER_MODEL", "google/gemma-4-31b-it:free")
-    translator_name = "openrouter" if os.getenv("OPENROUTER_API_KEY") else "dummy"
+    translator_name = translator_for_web()
+    chosen_model = model or draft_model()
 
     # Start background job immediately so user gets live SSE progress from second 0
     job_id = str(uuid.uuid4())
@@ -699,7 +700,7 @@ async def confirm_translation(request: Request):
     form_data = await request.form()
     series_id = form_data.get("series_id")
     chapter_url = form_data.get("chapter_url")
-    model = form_data.get("model") or os.getenv("OPENROUTER_MODEL", "google/gemma-4-31b-it:free")
+    model = form_data.get("model") or draft_model()
     target_lang = form_data.get("target_lang", "th")
     agentic_val = form_data.get("agentic", "true")
     agentic_mode = str(agentic_val).lower() in ("true", "1", "yes", "on")
@@ -757,8 +758,8 @@ async def confirm_translation(request: Request):
                     JOBS[job_id]["progress"] = pct
                     JOBS[job_id]["message"] = msg
 
-            translator_name = "openrouter" if os.getenv("OPENROUTER_API_KEY") else "dummy"
-            kwargs = {"model": model} if translator_name == "openrouter" else {}
+            translator_name = translator_for_web()
+            kwargs = {} if translator_name == "dummy" else {"model": model}
 
             chap = await pipeline.scrape_and_translate_chapter(
                 url=chapter_url,
@@ -1559,7 +1560,10 @@ async def update_settings(request: Request):
     """Save updated API keys and model preferences."""
     from vox_novel.settings import save_app_settings
     body = await request.json()
-    return save_app_settings(body)
+    try:
+        return save_app_settings(body)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @web_app.post("/api/settings/test-key")
@@ -1569,3 +1573,10 @@ async def test_api_key(request: Request):
     body = await request.json()
     api_key = body.get("api_key")
     return await verify_openrouter_api_key(api_key)
+
+
+@web_app.get("/api/settings/codex-status")
+async def get_codex_status():
+    """Whether the Codex CLI is installed and signed in on this computer."""
+    from vox_novel.translators.codex_cli import codex_status
+    return await codex_status()

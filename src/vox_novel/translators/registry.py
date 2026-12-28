@@ -1,5 +1,6 @@
 from typing import Dict, Type
 from vox_novel.translators.base import BaseTranslator
+from vox_novel.translators.codex_cli import CodexCliTranslator
 from vox_novel.translators.dummy import DummyTranslator
 from vox_novel.translators.gemini import GeminiTranslator
 from vox_novel.translators.openrouter import OpenRouterTranslator
@@ -24,5 +25,6 @@ class TranslatorRegistry:
 
 translator_registry = TranslatorRegistry()
 translator_registry.register("openrouter", OpenRouterTranslator)
+translator_registry.register("codex", CodexCliTranslator)
 translator_registry.register("gemini", GeminiTranslator)
 translator_registry.register("dummy", DummyTranslator)

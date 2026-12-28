@@ -49,6 +49,20 @@ uv run vox-novel chapter "https://www.webnovel.com/book/illusion-hunter-from-ano
 ```
 *(Default target language is **Thai (`th`)** and default translator is **OpenRouter** with `google/gemma-4-31b-it:free`).*
 
+#### Without an API key: your ChatGPT plan, through the Codex CLI
+If you have the [Codex CLI](https://developers.openai.com/codex) installed, VoxNovel can run it for you:
+```bash
+codex login                                   # once; choose Sign in with ChatGPT
+uv run vox-novel chapter "<chapter url>" --translator codex
+```
+To use it for everything -- translation, polish, speaker detection and voice prompts -- set
+`LLM_BACKEND=codex` in `.env`, or pick **Codex CLI** under Settings in the Web UI, which also
+has a button to check the login. Usage counts against your plan's limits.
+
+VoxNovel only runs the `codex` program; it never reads your login. Because novel text comes
+from the web and Codex is an agent, each run has its shell and web search off, is read-only,
+starts in an empty folder, ignores your Codex config, and is not given your API keys.
+
 ### 5. View Series Glossary / Lore Memory
 ```bash
 uv run vox-novel glossary 36119734008764305
